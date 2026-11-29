@@ -1,7 +1,7 @@
 FROM node:18-alpine
 
 ENV NODE_ENV=production
-ARG NPM_BUILD="npm install --omit=dev"
+ARG PNPM_BUILD="pnpm install --prod --frozen-lockfile"
 EXPOSE 8080/tcp
 
 LABEL maintainer="Mercury Workshop"
@@ -10,9 +10,9 @@ LABEL description="Example application of Scramjet"
 
 WORKDIR /app
 
-COPY ["package.json", "package-lock.json", "./"]
+COPY ["package.json", "pnpm-lock.yaml", "./"]
 RUN apk add --upgrade --no-cache python3 make g++
-RUN $NPM_BUILD
+RUN corepack enable && $PNPM_BUILD
 
 COPY . .
 
