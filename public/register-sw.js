@@ -22,4 +22,6 @@ async function registerSW() {
 	}
 
 	await navigator.serviceWorker.register(stockSW);
+	// Wait until the worker is active so the first /scramjet/ request is intercepted
+	await navigator.serviceWorker.ready;
 }
