@@ -1,7 +1,7 @@
-FROM node:18-alpine
+FROM node:20-alpine
 
 ENV NODE_ENV=production
-ARG PNPM_BUILD="pnpm install --prod --no-frozen-lockfile"
+ARG PNPM_BUILD="pnpm install --prod --frozen-lockfile"
 EXPOSE 8080/tcp
 
 LABEL maintainer="Mercury Workshop"
