@@ -10,3 +10,6 @@ LICENSE
 README.md
 replit.nix
 .github/
+public/**/*.br
+public/**/*.gz
+scripts/*.br
