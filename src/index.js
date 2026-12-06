@@ -147,7 +147,7 @@ fastify.get("/healthz", (request, reply) => {
 		.header("Access-Control-Allow-Origin", "*")
 		.header("Cross-Origin-Resource-Policy", "cross-origin")
 		.type("text/plain")
-		.send("ok");
+		.send("ok v2");
 });
 
 fastify.setNotFoundHandler((res, reply) => {
