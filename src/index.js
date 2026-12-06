@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { fileURLToPath } from "url";
 import { hostname } from "node:os";
+import dns from "node:dns/promises";
 import { server as wisp, logging } from "@mercuryworkshop/wisp-js/server";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
@@ -8,57 +9,153 @@ import fastifyStatic from "@fastify/static";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
 import { epoxyPath } from "@mercuryworkshop/epoxy-transport";
 import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
+import { precompress } from "../scripts/precompress.mjs";
 
 const publicPath = fileURLToPath(new URL("../public/", import.meta.url));
 
-// Wisp Configuration: Refer to the documentation at https://www.npmjs.com/package/@mercuryworkshop/wisp-js
-
-logging.set_level(logging.NONE);
-Object.assign(wisp.options, {
-	allow_udp_streams: false,
-	dns_servers: ["1.1.1.3", "1.0.0.3"],
+// ---------------------------------------------------------------------------
+// Keep the process alive. A reset socket or a failed lookup deep inside the
+// proxy must never take the whole server (and every open game) down.
+// ---------------------------------------------------------------------------
+process.on("uncaughtException", (err) => {
+	console.error("uncaughtException:", err?.message || err);
+});
+process.on("unhandledRejection", (err) => {
+	console.error("unhandledRejection:", err?.message || err);
 });
 
+// ---------------------------------------------------------------------------
+// Wisp (the websocket the browser tunnels its requests through)
+// Refer to the documentation at https://www.npmjs.com/package/@mercuryworkshop/wisp-js
+// ---------------------------------------------------------------------------
+logging.set_level(logging.NONE);
+
+// DNS: ask Cloudflare's family-filter resolvers (1.1.1.3 / 1.0.0.3) over c-ares.
+// - c-ares is asynchronous, so a slow lookup can't use up libuv's 4 worker
+//   threads and stall every other connection (what dns.lookup does).
+// - IPv4 only: Koyeb has no IPv6 route out, and an AAAA answer means a
+//   connection that hangs until it times out.
+// - If the resolver fails, fall back to the system resolver (still IPv4) before
+//   giving up.
+const resolver = new dns.Resolver({ timeout: 2500, tries: 2 });
+resolver.setServers(["1.1.1.3", "1.0.0.3"]);
+
+async function resolveHost(host) {
+	try {
+		const addresses = await resolver.resolve4(host);
+		if (addresses.length) return addresses[0];
+	} catch {
+		// fall through to the system resolver
+	}
+	const { address } = await dns.lookup(host, { family: 4 });
+	return address;
+}
+
+Object.assign(wisp.options, {
+	allow_udp_streams: false,
+	dns_method: resolveHost,
+	// wisp caches failed lookups for this long too, so keep it short
+	dns_ttl: 60,
+});
+
+// ---------------------------------------------------------------------------
+// HTTP server
+// ---------------------------------------------------------------------------
 const fastify = Fastify({
 	serverFactory: (handler) => {
-		return createServer()
+		const server = createServer()
 			.on("request", (req, res) => {
 				res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
 				res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
 				handler(req, res);
 			})
 			.on("upgrade", (req, socket, head) => {
-				if (req.url.endsWith("/wisp/")) wisp.routeRequest(req, socket, head);
-				else socket.end();
+				socket.on("error", () => {});
+				socket.setNoDelay(true);
+				const path = (req.url || "").split("?")[0];
+				if (path.endsWith("/wisp/") || path.endsWith("/wisp")) {
+					try {
+						wisp.routeRequest(req, socket, head);
+					} catch {
+						socket.destroy();
+					}
+				} else socket.end();
 			});
+
+		// Koyeb's load balancer keeps idle connections open for about 60 s. Node
+		// closes them after 5 s by default, which races with the balancer and shows
+		// up as random 502s. Stay open longer than the balancer does.
+		server.keepAliveTimeout = 65_000;
+		server.headersTimeout = 66_000;
+		return server;
 	},
 });
+
+// Cache rules per file. The shell pages and the service worker are always
+// revalidated (so a deploy takes effect at once); the proxy libraries and
+// images may be reused for an hour and served stale for a day while they
+// refresh in the background.
+function setCacheHeaders(res, filePath) {
+	const name = filePath.replace(/\.(br|gz)$/, "");
+	if (name.endsWith("/sw.js") || name.endsWith(".html")) {
+		res.setHeader("Cache-Control", "no-cache");
+	} else {
+		res.setHeader(
+			"Cache-Control",
+			"public, max-age=3600, stale-while-revalidate=86400"
+		);
+	}
+}
+
+const staticOptions = {
+	preCompressed: true,
+	cacheControl: false,
+	setHeaders: setCacheHeaders,
+};
 
 fastify.register(fastifyStatic, {
 	root: publicPath,
 	decorateReply: true,
+	...staticOptions,
 });
 
 fastify.register(fastifyStatic, {
 	root: scramjetPath,
 	prefix: "/scram/",
 	decorateReply: false,
+	...staticOptions,
 });
 
 fastify.register(fastifyStatic, {
 	root: epoxyPath,
 	prefix: "/epoxy/",
 	decorateReply: false,
+	...staticOptions,
 });
 
 fastify.register(fastifyStatic, {
 	root: baremuxPath,
 	prefix: "/baremux/",
 	decorateReply: false,
+	...staticOptions,
+});
+
+// Used by Koyeb's health check and by SumenSite to wake the instance up.
+fastify.get("/healthz", (request, reply) => {
+	reply
+		.header("Cache-Control", "no-store")
+		.header("Access-Control-Allow-Origin", "*")
+		.header("Cross-Origin-Resource-Policy", "cross-origin")
+		.type("text/plain")
+		.send("ok");
 });
 
 fastify.setNotFoundHandler((res, reply) => {
-	return reply.code(404).type("text/html").sendFile("404.html");
+	return reply
+		.code(404)
+		.header("Cache-Control", "no-store")
+		.type("text/html")
+		.sendFile("404.html");
 });
 
 fastify.server.on("listening", () => {
@@ -74,6 +171,14 @@ fastify.server.on("listening", () => {
 			address.family === "IPv6" ? `[${address.address}]` : address.address
 		}:${address.port}`
 	);
+
+	// Make compressed copies of anything the image build didn't (quality 9 is
+	// quick enough to run next to live traffic). Safe to fail.
+	precompress([publicPath, scramjetPath, epoxyPath, baremuxPath], {
+		quality: 9,
+	})
+		.then((count) => count && console.log(`precompressed ${count} files`))
+		.catch(() => {});
 });
 
 process.on("SIGINT", shutdown);
@@ -81,8 +186,12 @@ process.on("SIGTERM", shutdown);
 
 function shutdown() {
 	console.log("SIGTERM signal received: closing HTTP server");
-	fastify.close();
-	process.exit(0);
+	// Don't wait forever for open websockets
+	setTimeout(() => process.exit(0), 3000).unref();
+	fastify
+		.close()
+		.catch(() => {})
+		.finally(() => process.exit(0));
 }
 
 let port = parseInt(process.env.PORT || "");

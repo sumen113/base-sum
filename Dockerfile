@@ -16,5 +16,12 @@ RUN corepack enable && $PNPM_BUILD
 
 COPY . .
 
+# Write .br/.gz copies of the proxy's static files once, at build time, so the
+# server can send them compressed without spending CPU on every request.
+RUN node scripts/precompress.mjs
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT:-8080}/healthz" >/dev/null || exit 1
+
 ENTRYPOINT [ "node" ]
 CMD ["src/index.js"]

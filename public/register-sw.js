@@ -1,5 +1,5 @@
 "use strict";
-const stockSW = "./sw.js";
+const stockSW = "/sw.js";
 
 /**
  * List of hostnames that are allowed to run serviceworkers on http://
@@ -21,7 +21,12 @@ async function registerSW() {
 		throw new Error("Your browser doesn't support service workers.");
 	}
 
-	await navigator.serviceWorker.register(stockSW);
+	// updateViaCache "none": always check the network for sw.js and the scripts
+	// it imports, so a new deploy is picked up on the next visit.
+	await navigator.serviceWorker.register(stockSW, {
+		scope: "/",
+		updateViaCache: "none",
+	});
 	// Wait until the worker is active so the first /scramjet/ request is intercepted
 	await navigator.serviceWorker.ready;
 }
