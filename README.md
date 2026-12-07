@@ -69,4 +69,4 @@ You may also want to use [CurlTransport](https://github.com/MercuryWorkshop/Curl
 
 This example also now uses [wisp-js/server](https://www.npmjs.com/package/@mercuryworkshop/wisp-js) instead of the now outdated wisp-server-node. Please note that this can also be replaced with other wisp implementations like [wisp-server-python](https://github.com/MercuryWorkshop/wisp-server-python) which is highly recommend for production.
 
-See the [bare-mux](https://github.com/MercuryWorkshop/bare-mux) documentation for more information.
+The transport is created in `public/index.js` and handed to the Scramjet controller (Scramjet 2 no longer uses bare-mux).

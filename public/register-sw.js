@@ -23,10 +23,25 @@ async function registerSW() {
 
 	// updateViaCache "none": always check the network for sw.js and the scripts
 	// it imports, so a new deploy is picked up on the next visit.
-	await navigator.serviceWorker.register(stockSW, {
+	const registration = await navigator.serviceWorker.register(stockSW, {
 		scope: "/",
+		type: "classic",
 		updateViaCache: "none",
 	});
-	// Wait until the worker is active so the first /scramjet/ request is intercepted
+	// Wait until the worker is active so the first proxied request is intercepted
 	await navigator.serviceWorker.ready;
+
+	if (registration.active) return registration.active;
+	const pending = registration.installing || registration.waiting;
+	if (pending && pending.state !== "activated") {
+		await new Promise((resolve) => {
+			pending.addEventListener("statechange", function onChange() {
+				if (pending.state === "activated") {
+					pending.removeEventListener("statechange", onChange);
+					resolve();
+				}
+			});
+		});
+	}
+	return registration.active || navigator.serviceWorker.controller;
 }

@@ -20,19 +20,12 @@ const error = document.getElementById("sj-error");
  */
 const errorCode = document.getElementById("sj-error-code");
 
-const { ScramjetController } = $scramjetLoadController();
-
-const scramjet = new ScramjetController({
-	files: {
-		wasm: "/scram/scramjet.wasm.wasm",
-		all: "/scram/scramjet.all.js",
-		sync: "/scram/scramjet.sync.js",
-	},
+const { Controller, config: controllerConfig } = $scramjetController;
+Object.assign(controllerConfig, {
+	scramjetPath: "/scram/scramjet.js",
+	wasmPath: "/scram/scramjet.wasm",
+	injectPath: "/controller/controller.inject.js",
 });
-
-scramjet.init();
-
-const connection = new BareMux.BareMuxConnection("/baremux/worker.js");
 
 /**
  * Tell the page that embeds us (SumenSite) how loading is going, so it can keep
@@ -69,24 +62,21 @@ const wispUrl =
 	location.host +
 	"/wisp/";
 
-async function setupTransport() {
-	if ((await connection.getTransport()) !== "/epoxy/index.mjs") {
-		await connection.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
-	}
+// Register the service worker and set up the controller (with the transport)
+// at once, once per page. A failed attempt is retried once since the first
+// request after a cold start is the one most likely to drop.
+let preparing = null;
+async function setup() {
+	const serviceworker = await registerSW();
+	const transport = new EpoxyTransport.default({ wisp: wispUrl });
+	const controller = new Controller({ serviceworker, transport });
+	await controller.wait();
+	return controller;
 }
 
-// Register the service worker and set up the transport at the same time (they
-// don't depend on each other), once per page. A failed attempt is retried once
-// since the first request after a cold start is the one most likely to drop.
-let preparing = null;
 function prepare() {
 	if (!preparing) {
-		const attempt = () =>
-			withTimeout(
-				Promise.all([registerSW(), setupTransport()]),
-				20000,
-				"Starting the proxy"
-			);
+		const attempt = () => withTimeout(setup(), 20000, "Starting the proxy");
 		preparing = attempt().catch(() => attempt());
 		preparing.catch(() => {
 			preparing = null;
@@ -95,16 +85,26 @@ function prepare() {
 	return preparing;
 }
 
-function openFrame(target) {
-	const frame = scramjet.createFrame();
-	frame.frame.id = "sj-frame";
-	document.body.appendChild(frame.frame);
+function openFrame(controller, target) {
+	const element = document.createElement("iframe");
+	element.id = "sj-frame";
+	document.body.appendChild(element);
+
+	// Pages that try to open a new window come back here, in the browser view.
+	const frame = controller.createFrame(element, {
+		plugins: [
+			new $scramjetUtils.HttpCachePlugin(),
+			new $scramjetUtils.CatchEscapedLinksPlugin(
+				(url) => location.origin + "/?ui=browser#" + url.href
+			),
+		],
+	});
 
 	// The empty frame fires a load of its own; only the real page counts.
 	let announced = false;
-	frame.frame.addEventListener("load", () => {
+	element.addEventListener("load", () => {
 		try {
-			if (frame.frame.contentWindow.location.href === "about:blank") return;
+			if (element.contentWindow.location.href === "about:blank") return;
 		} catch {
 			// cross-origin: that means a real page
 		}
@@ -118,12 +118,27 @@ function openFrame(target) {
 	return frame;
 }
 
+// ?ui=browser turns the page into a small browser (tabs, address bar...).
+const browserMode = new URLSearchParams(location.search).get("ui") === "browser";
+
 async function autoLoadFromHash() {
 	const hash = location.hash.slice(1); // remove "#"
+
+	if (browserMode && hash !== "warm") {
+		// Draw the browser straight away; the first page opens as soon as the
+		// proxy is ready (the tab shows an error and a retry if it isn't).
+		startBrowser({
+			target: hash ? (hash.startsWith("http") ? hash : "https://" + hash) : "",
+			ready: prepare,
+		});
+		return;
+	}
+
 	if (!hash) return;
 
+	let controller;
 	try {
-		await prepare();
+		controller = await prepare();
 	} catch (err) {
 		showError("Failed to start the proxy.", err);
 		return;
@@ -140,7 +155,7 @@ async function autoLoadFromHash() {
 	let target = hash.startsWith("http") ? hash : "https://" + hash;
 
 	try {
-		openFrame(target);
+		openFrame(controller, target);
 	} catch (err) {
 		showError("Failed to open the page.", err);
 		return;
@@ -153,15 +168,16 @@ async function autoLoadFromHash() {
 form.addEventListener("submit", async (event) => {
 	event.preventDefault();
 
+	let controller;
 	try {
-		await prepare();
+		controller = await prepare();
 	} catch (err) {
 		showError("Failed to start the proxy.", err);
 		throw err;
 	}
 
 	const url = search(address.value, searchEngine.value);
-	openFrame(url);
+	openFrame(controller, url);
 });
 
 notify("booting");

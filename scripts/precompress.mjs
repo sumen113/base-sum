@@ -97,15 +97,19 @@ export async function precompress(dirs, { quality = 11 } = {}) {
 // `node scripts/precompress.mjs` compresses everything the server serves.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const { scramjetPath } = await import("@mercuryworkshop/scramjet/path");
-	const { epoxyPath } = await import("@mercuryworkshop/epoxy-transport");
-	const { baremuxPath } = await import("@mercuryworkshop/bare-mux/node");
+	const { controllerPath } = await import(
+		"@mercuryworkshop/scramjet-controller/path"
+	);
+	const folderOf = (name) =>
+		path.dirname(fileURLToPath(import.meta.resolve(name)));
 	const publicPath = fileURLToPath(new URL("../public/", import.meta.url));
 	const started = Date.now();
 	const count = await precompress([
 		publicPath,
 		scramjetPath,
-		epoxyPath,
-		baremuxPath,
+		controllerPath,
+		folderOf("@mercuryworkshop/scramjet-utils"),
+		folderOf("@mercuryworkshop/epoxy-transport"),
 	]);
 	console.log(`precompressed ${count} files in ${Date.now() - started} ms`);
 }
