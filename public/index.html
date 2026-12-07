@@ -10,12 +10,27 @@
 
 		<link rel="shortcut icon" content="favicon.webp" />
 
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" />
 		<link rel="stylesheet" href="index.css" />
-		<script src="/scram/scramjet.all.js"></script>
-		<script src="baremux/index.js" defer></script>
-		<script src="epoxy/index.js" defer></script>
+		<link rel="stylesheet" href="browser.css" />
+		<script>
+			// SumenSite passes ?theme=blue&motion=off so the browser view matches the site.
+			(function () {
+				var q = new URLSearchParams(location.search);
+				var themes = ["green", "blue", "purple", "red", "pink", "cyan", "gray", "neon"];
+				if (themes.indexOf(q.get("theme")) > -1) document.documentElement.dataset.theme = q.get("theme");
+				if (q.get("motion") === "off") document.documentElement.dataset.motion = "off";
+			})();
+		</script>
+		<script src="/scram/scramjet.js" defer></script>
+		<script src="/controller/controller.api.js" defer></script>
+		<script src="/utils/scramjet-utils.js" defer></script>
+		<script src="/epoxy/index.js" defer></script>
 		<script src="register-sw.js" defer></script>
 		<script src="search.js" defer></script>
+		<script src="browser.js" defer></script>
 		<script src="index.js" defer></script>
 	</head>
 

@@ -6,12 +6,18 @@ import { server as wisp, logging } from "@mercuryworkshop/wisp-js/server";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 
+import { dirname } from "node:path";
 import { scramjetPath } from "@mercuryworkshop/scramjet/path";
-import { epoxyPath } from "@mercuryworkshop/epoxy-transport";
-import { baremuxPath } from "@mercuryworkshop/bare-mux/node";
+import { controllerPath as scramjetControllerPath } from "@mercuryworkshop/scramjet-controller/path";
 import { precompress } from "../scripts/precompress.mjs";
 
 const publicPath = fileURLToPath(new URL("../public/", import.meta.url));
+
+// These two packages don't export a path helper, so find the folder their
+// browser build lives in (import.meta.resolve doesn't run the package).
+const folderOf = (name) => dirname(fileURLToPath(import.meta.resolve(name)));
+const utilsPath = folderOf("@mercuryworkshop/scramjet-utils");
+const epoxyPath = folderOf("@mercuryworkshop/epoxy-transport");
 
 // ---------------------------------------------------------------------------
 // Keep the process alive. A reset socket or a failed lookup deep inside the
@@ -65,8 +71,8 @@ const fastify = Fastify({
 	serverFactory: (handler) => {
 		const server = createServer()
 			.on("request", (req, res) => {
-				res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-				res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+				// (no COOP/COEP here: with them on, the page can't be embedded
+				// in another site, which is how SumenSite uses it)
 				handler(req, res);
 			})
 			.on("upgrade", (req, socket, head) => {
@@ -134,8 +140,15 @@ fastify.register(fastifyStatic, {
 });
 
 fastify.register(fastifyStatic, {
-	root: baremuxPath,
-	prefix: "/baremux/",
+	root: scramjetControllerPath,
+	prefix: "/controller/",
+	decorateReply: false,
+	...staticOptions,
+});
+
+fastify.register(fastifyStatic, {
+	root: utilsPath,
+	prefix: "/utils/",
 	decorateReply: false,
 	...staticOptions,
 });
@@ -147,7 +160,7 @@ fastify.get("/healthz", (request, reply) => {
 		.header("Access-Control-Allow-Origin", "*")
 		.header("Cross-Origin-Resource-Policy", "cross-origin")
 		.type("text/plain")
-		.send("ok v2");
+		.send("ok v3");
 });
 
 fastify.setNotFoundHandler((res, reply) => {
@@ -174,7 +187,7 @@ fastify.server.on("listening", () => {
 
 	// Make compressed copies of anything the image build didn't (quality 9 is
 	// quick enough to run next to live traffic). Safe to fail.
-	precompress([publicPath, scramjetPath, epoxyPath, baremuxPath], {
+	precompress([publicPath, scramjetPath, scramjetControllerPath, utilsPath, epoxyPath], {
 		quality: 9,
 	})
 		.then((count) => count && console.log(`precompressed ${count} files`))
