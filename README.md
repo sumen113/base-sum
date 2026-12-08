@@ -76,5 +76,5 @@ The transport is created in `public/index.js` and handed to the Scramjet control
 | Name | What it does |
 | --- | --- |
 | `PORT` | Port the server listens on (default 8080) |
-| `DNS_SERVERS` | Comma separated DNS servers the proxy uses. Default `1.1.1.3,1.0.0.3` (Cloudflare family filter). If a site you want is blocked by the filter it fails with "tls handshake eof", so set this to `1.1.1.1,1.0.0.1` to use the unfiltered resolver. |
+| `DNS_SERVERS` | Comma separated DNS servers the proxy uses. Default `1.1.1.1,1.0.0.1` (Cloudflare, unfiltered). Use `1.1.1.3,1.0.0.3` for the family filter, but it blocks some sites (the movie players, for one), which then fail with "tls handshake eof"; the Koyeb logs say which host was blocked. |
 | `WISP_LOG` | `debug`, `warn` or `error` to log why connections are closed. Quiet by default. |
