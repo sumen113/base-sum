@@ -70,3 +70,11 @@ You may also want to use [CurlTransport](https://github.com/MercuryWorkshop/Curl
 This example also now uses [wisp-js/server](https://www.npmjs.com/package/@mercuryworkshop/wisp-js) instead of the now outdated wisp-server-node. Please note that this can also be replaced with other wisp implementations like [wisp-server-python](https://github.com/MercuryWorkshop/wisp-server-python) which is highly recommend for production.
 
 The transport is created in `public/index.js` and handed to the Scramjet controller (Scramjet 2 no longer uses bare-mux).
+
+### Environment variables
+
+| Name | What it does |
+| --- | --- |
+| `PORT` | Port the server listens on (default 8080) |
+| `DNS_SERVERS` | Comma separated DNS servers the proxy uses. Default `1.1.1.3,1.0.0.3` (Cloudflare family filter). If a site you want is blocked by the filter it fails with "tls handshake eof", so set this to `1.1.1.1,1.0.0.1` to use the unfiltered resolver. |
+| `WISP_LOG` | `debug`, `warn` or `error` to log why connections are closed. Quiet by default. |

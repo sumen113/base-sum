@@ -34,6 +34,8 @@ body.browser > :not(#br) { display: none !important; }
 
 #br { position: fixed; inset: 0; display: flex; flex-direction: column; }
 #br button, #br input { font: inherit; color: inherit; text-transform: lowercase; }
+/* page titles keep the capitals the site gave them */
+#br .br-tab-label, #br .br-url input { text-transform: none; }
 #br button { cursor: pointer; }
 #br :focus-visible { outline: 2px solid var(--b-text); outline-offset: 2px; }
 .bi { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
