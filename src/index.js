@@ -34,9 +34,15 @@ process.on("unhandledRejection", (err) => {
 // Wisp (the websocket the browser tunnels its requests through)
 // Refer to the documentation at https://www.npmjs.com/package/@mercuryworkshop/wisp-js
 // ---------------------------------------------------------------------------
-logging.set_level(logging.NONE);
+// Set WISP_LOG to debug, warn or error to see why connections get closed
+// (in the Koyeb logs). Quiet by default.
+logging.set_level(logging[(process.env.WISP_LOG || "none").toUpperCase()] ?? logging.NONE);
 
 // DNS: ask Cloudflare's family-filter resolvers (1.1.1.3 / 1.0.0.3) over c-ares.
+// Set DNS_SERVERS (comma separated, e.g. "1.1.1.1,1.0.0.1") to use others. The
+// family filter blocks some sites by answering 0.0.0.0, and those show up as
+// "tls handshake eof" errors, so switch to plain 1.1.1.1 if a site you want
+// is blocked that way.
 // - c-ares is asynchronous, so a slow lookup can't use up libuv's 4 worker
 //   threads and stall every other connection (what dns.lookup does).
 // - IPv4 only: Koyeb has no IPv6 route out, and an AAAA answer means a
@@ -44,15 +50,26 @@ logging.set_level(logging.NONE);
 // - If the resolver fails, fall back to the system resolver (still IPv4) before
 //   giving up.
 const resolver = new dns.Resolver({ timeout: 2500, tries: 2 });
-resolver.setServers(["1.1.1.3", "1.0.0.3"]);
+const dnsServers = (process.env.DNS_SERVERS || "1.1.1.3,1.0.0.3")
+	.split(",")
+	.map((s) => s.trim())
+	.filter(Boolean);
+resolver.setServers(dnsServers);
 
 async function resolveHost(host) {
+	let addresses = [];
 	try {
-		const addresses = await resolver.resolve4(host);
-		if (addresses.length) return addresses[0];
+		addresses = await resolver.resolve4(host);
 	} catch {
 		// fall through to the system resolver
 	}
+	// 0.0.0.0 is how a filtering resolver says "blocked". Connecting to it
+	// would just reach this server itself, and the system resolver must not be
+	// used to get around the filter, so stop here.
+	if (addresses[0] === "0.0.0.0") {
+		throw new Error("blocked by the DNS filter: " + host);
+	}
+	if (addresses.length) return addresses[0];
 	const { address } = await dns.lookup(host, { family: 4 });
 	return address;
 }
